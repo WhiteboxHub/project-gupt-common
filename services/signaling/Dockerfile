@@ -1,20 +1,13 @@
-# Use the official Node.js 20 image
 FROM node:20-slim
 
-# Create app directory
+ENV NODE_ENV=production
 WORKDIR /usr/src/app
 
-# Copy package files
-COPY package*.json ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
-# Install production dependencies
-RUN npm install --only=production
-
-# Copy server source
 COPY server.js ./
 
-# Expose the port (GCP Cloud Run injects PORT=8080 by default)
+USER node
 EXPOSE 8080
-
-# Command to run the server
-CMD [ "node", "server.js" ]
+CMD ["node", "server.js"]

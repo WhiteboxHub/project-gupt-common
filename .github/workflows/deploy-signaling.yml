@@ -1,0 +1,75 @@
+name: Deploy Signaling Server
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "services/signaling/**"
+      - ".github/workflows/deploy-signaling.yml"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: gupt-signaling-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Google Cloud Run
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate deployment configuration
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          DEPLOYER_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          test -n "$WIF_PROVIDER" || (echo "Missing secret GCP_WORKLOAD_IDENTITY_PROVIDER" && exit 1)
+          test -n "$DEPLOYER_SERVICE_ACCOUNT" || (echo "Missing secret GCP_SERVICE_ACCOUNT" && exit 1)
+          test -n "$GCP_PROJECT_ID" || (echo "Missing variable GCP_PROJECT_ID" && exit 1)
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Deploy signaling service
+        run: |
+          gcloud run deploy gupt-signal-server \
+            --source services/signaling \
+            --project "${{ vars.GCP_PROJECT_ID }}" \
+            --region "${{ vars.GCP_REGION || 'us-central1' }}" \
+            --platform managed \
+            --allow-unauthenticated \
+            --port 8080 \
+            --max 1 \
+            --concurrency 80 \
+            --memory 512Mi \
+            --cpu 1 \
+            --timeout 3600 \
+            --set-env-vars NODE_ENV=production,GUPT_TRUST_PROXY=1 \
+            --quiet
+
+      - name: Verify deployment
+        run: |
+          URL="$(gcloud run services describe gupt-signal-server \
+            --project "${{ vars.GCP_PROJECT_ID }}" \
+            --region "${{ vars.GCP_REGION || 'us-central1' }}" \
+            --format='value(status.url)')"
+          test -n "$URL"
+          HEALTH="$(curl --fail --silent --show-error "$URL/health")"
+          echo "$HEALTH"
+          echo "$HEALTH" | grep -q '"status":"healthy"'
+          echo "Signaling service deployed and healthy: $URL"

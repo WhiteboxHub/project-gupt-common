@@ -1,43 +1,220 @@
-# Gupt Common
+# GUPT Common
 
-Platform-neutral contracts and protocol specifications shared by Gupt Windows, Gupt macOS, and Gupt AI.
+GUPT Common is the platform-neutral contract, protocol, codec and shared signaling repository for the GUPT ecosystem. It is the **source of truth for cross-component wire formats** used by the Windows desktop app, macOS desktop app and AI service.
 
-This repository is the source of truth for wire formats and cross-component interfaces. It must not contain platform-specific capture/input code, AI orchestration, intent classification, or specialist agent implementations.
+This repository should define *how components communicate*, not implement platform-specific screen capture, input injection, microphone permissions, UI, or AI agent behavior.
 
-## Repository boundaries
+## 1. Place in the GUPT architecture
 
-- Audio transport and session protocol: here.
-- Shared JSON message schemas and event names: here.
-- LangGraph, speech provider integrations, intent classifier, agent registry and agent implementations: `project-gupt-ai`.
-- Device capture, audio device selection, UI, OS permissions and platform adapters: respective desktop app repositories.
+| Repository | Responsibility |
+|---|---|
+| `project-gupt-windows-app` | Windows host/viewer, screen capture, input injection, Windows lifecycle and native networking adapters |
+| `project-gupt-mac` | Tauri desktop shell, macOS integration, host/viewer experience |
+| `project-gupt-ai` | FastAPI, LangGraph, LLM/STT adapters, question routing and interview session context |
+| **`project-gupt-common`** | Shared binary protocol, JavaScript/C++ codecs, JSON schemas, protocol specifications, C++ contracts and signaling/relay service |
 
-## Structure
+## 2. Architecture overview
 
-- `schemas/`: JSON Schema definitions for messages exchanged between components.
-- `protocol/`: transport and lifecycle specifications.
-- `docs/`: integration guidance and compatibility rules.
+```mermaid
+flowchart TB
+    subgraph Clients[Platform applications]
+      WIN[Windows C++ application]
+      MAC[macOS Tauri application]
+    end
+    subgraph Common[GUPT Common]
+      CPP[C++17 protocol and contracts]
+      JS[JavaScript wire codec]
+      SCHEMA[JSON schemas]
+      SPECS[Protocol specifications]
+      RELAY[Node.js signaling / relay-v2]
+    end
+    AI[Gupt AI FastAPI service]
+    WIN --> CPP
+    MAC --> JS
+    WIN -. shared contracts .-> SPECS
+    MAC -. shared contracts .-> SPECS
+    AI -. audio API contract .-> SCHEMA
+    WIN <-->|authenticated relay / binary messages| RELAY
+    MAC <-->|authenticated relay / binary messages| RELAY
+```
 
-## Compatibility
+Common has two related but separate communication domains:
 
-Treat changes to required fields, message names, event semantics, or binary framing as protocol changes. Document compatibility and version implications before changing a published contract.
+1. **Remote desktop:** session registration and relay signaling plus framed binary messages for connection control, frames, input, clipboard, audio, monitor selection, encryption envelopes and WebRTC negotiation.
+2. **AI audio:** a versioned WebSocket submission contract that allows a desktop app to send encoded microphone audio to the AI service and receive a transcription/orchestration result.
 
-## Current audio flow
+The AI service implementation lives in `project-gupt-ai`; Common documents and versions the contract.
 
-1. Desktop app captures microphone audio.
-2. App opens the Gupt AI audio WebSocket.
-3. App sends binary audio frames.
-4. App sends an `audio.end` control message with the content type and session ID.
-5. Gupt AI transcribes the audio and runs its LangGraph workflow.
-6. Gupt AI sends a structured result event.
+## 3. Repository structure
 
-See `protocol/audio-streaming.md` and the schemas directory.
+```text
+project-gupt-common/
+├── cpp/
+│   ├── include/gupt/
+│   │   ├── capture/       # Shared frame/capture contracts
+│   │   ├── lifecycle/     # Backend lifecycle contracts
+│   │   ├── network/       # Message-stream and P2P interfaces
+│   │   └── protocol/      # RemoteDesktop and screenshot bridge contracts
+│   └── src/               # Portable C++ implementations
+├── js/
+│   └── remote-desktop.mjs # JavaScript binary codec and message helpers
+├── protocol/              # Normative protocol and lifecycle documents
+├── schemas/               # JSON Schema for AI audio and orchestration messages
+├── services/
+│   └── signaling/         # Node.js authenticated signaling/relay service
+├── docs/                  # Repository boundaries and reconciliation guidance
+├── tests/                 # C++ and JavaScript codec/fixture tests
+└── CMakeLists.txt
+```
 
-## Remote desktop and shared implementation
-- `cpp/`: portable C++17 library (`gupt::common`) for existing V1 protocols, TCP stream parser and lifecycle/capture contracts.
-- `services/signaling/`: independently deployable shared signaling/relay Node.js service.
-- `protocol/`: specifications for remote desktop, screenshot bridge, signaling, lifecycle and capture, in addition to audio.
+## 4. Binary remote-desktop protocol
 
-Build tests: `cmake -S . -B build -DGUPT_COMMON_BUILD_TESTS=ON`, `cmake --build build --config Release`, `ctest --test-dir build -C Release --output-on-failure`.
+### Message framing
 
-## Branch reconciliation
-Common includes V1-compatible extended wire IDs 1–21, WebRTC C++ and JavaScript codecs, P2P transport contracts and authenticated relay-v2. See docs/branch-reconciliation.md for required desktop integration changes.
+The current shared codec uses a 5-byte message header:
+
+| Field | Size | Meaning |
+|---|---:|---|
+| Message type | 1 byte | Numeric message identifier |
+| Payload size | 4 bytes | Unsigned little-endian payload length |
+| Payload | Variable | Message-specific bytes |
+
+The parser must support partial TCP reads: a header or payload may arrive across multiple socket reads. The C++ `gupt::shared::MessageStream` handles incremental stream framing, while `RemoteDesktop.h` defines message identifiers, payload layouts and serialization helpers. The JavaScript implementation in `js/remote-desktop.mjs` provides corresponding encode/decode helpers.
+
+The protocol currently defines these message identifiers:
+
+| ID | Message | Purpose |
+|---:|---|---|
+| 1 | ConnectRequest | Request to join a remote session |
+| 2 | ConnectResponse | Accept/reject connection |
+| 3 | FrameData | Encoded desktop frame and frame metadata |
+| 4 | MouseEvent | Normalized pointer/button/wheel input |
+| 5 | KeyboardEvent | Virtual-key input |
+| 6 | Heartbeat | Connection liveness |
+| 7 | Disconnect | Session disconnect |
+| 8 | ClipboardText | UTF-8 clipboard text |
+| 9 | ClipboardImage | Binary clipboard image data |
+| 10 | RefreshRequest | Request a full refresh/keyframe |
+| 11 | FrameAck | Frame acknowledgement and pacing |
+| 12 | AudioData | PCM audio payload |
+| 13 | P2PCandidate | NAT endpoint candidate information |
+| 14 | SwitchMonitor | Select host monitor |
+| 15 | SecureDesktopNotification | Secure desktop/UAC state notification |
+| 16 | KeyExchange | Ephemeral public-key exchange |
+| 17 | EncryptedPayload | Authenticated encrypted payload wrapper |
+| 18 | MonitorInfo | Active monitor and display count |
+| 19 | WebRtcOffer | WebRTC SDP offer |
+| 20 | WebRtcAnswer | WebRTC SDP answer |
+| 21 | WebRtcCandidate | WebRTC ICE candidate |
+
+The current C++ header includes packed legacy payload structures and compile-time size assertions. The JavaScript codec uses explicit little-endian DataView operations for its encoded fields. Treat every change to a message ID, field width, byte order, framing rule or interpretation as a protocol change.
+
+### C++ contracts
+
+- `capture/FrameContracts.h`: shared capture/frame metadata abstractions.
+- `lifecycle/BackendContracts.h`: lifecycle states and backend manager configuration/contracts.
+- `network/MessageStream.h`: incremental parsing of length-prefixed messages from a byte stream.
+- `network/P2PContracts.h`: NAT endpoint and P2P transport state contracts.
+- `protocol/RemoteDesktop.h`: message IDs, legacy payload structures, framing and serialization helpers.
+- `protocol/ScreenshotBridge.h` and `cpp/src/ScreenshotBridge.cpp`: local screenshot bridge request/response structures and codec helpers.
+
+### JavaScript codec
+
+`js/remote-desktop.mjs` mirrors the cross-platform message identifiers and exposes functions for:
+- Generic message encoding and decoding.
+- Connection request/response encoding.
+- Frame metadata decoding and frame acknowledgements.
+- Mouse, keyboard and clipboard text messages.
+- WebRTC SDP offer/answer and ICE candidate messages.
+
+The macOS frontend imports this codec through `apps/gupt-desktop/src/protocol.js` in its local multi-repository workspace. The C++ and JavaScript implementations should be tested against the same byte fixtures to prevent cross-language drift.
+
+## 5. Signaling and relay service
+
+The canonical Node.js service is in `services/signaling/`. It is separate from the desktop clients and can be deployed independently.
+
+### HTTP lifecycle
+
+- `GET /` or `GET /health`: health/version response.
+- `GET /register`: creates a short session ID and a high-entropy host secret.
+- `GET /join?id=...`: validates a non-expired session and returns host connection information.
+
+### WebSocket relay-v2 lifecycle
+
+Clients connect to `/relay-v2?role=host|client&session=...`. Before binary relay traffic is accepted, the socket must send a JSON `relay_auth` message. The host must include the registered `hostSecret`; the client is admitted using the session ID. The service replies with `relay_auth_ok` only after successful admission.
+
+After authentication, binary messages are forwarded unchanged to the peer. The relay does not decode encrypted application payloads and does not itself grant end-user consent. The desktop host must still show an approval prompt and independently gate screen capture, input injection and clipboard access until the user approves. Consent must be reset when a peer disconnects or changes.
+
+### Service protections in the current implementation
+
+- Host secret validation and constant-time secret comparison.
+- Authentication timeout and failed-host-authentication lockout.
+- Per-IP registration/failure counters (proxy IP handling is opt-in).
+- Session idle and absolute expiration.
+- One active host and one active client socket per session.
+- Heartbeat/ping cleanup and peer-disconnect notification.
+- WebSocket message and relay-buffer limits.
+- Video-frame backpressure handling without guessing at encrypted payload contents.
+
+The service should be run behind TLS. Set `GUPT_TRUST_PROXY=1` only when a trusted reverse proxy prevents direct access and overwrites the forwarded client-IP header. Review the security notes in `protocol/signaling.md` before deployment. The current client admission model, distributed rate limiting and production identity integration require further review; do not treat a session code as a complete user identity system.
+
+### Run locally
+
+```sh
+cd services/signaling
+npm ci
+PORT=8080 node server.js
+```
+
+Health check: `http://127.0.0.1:8080/health`.
+
+## 6. AI audio protocol
+
+The initial audio contract is version 1 and is documented in `protocol/audio-streaming.md`.
+
+1. The desktop application obtains microphone permission and captures/encodes audio.
+2. It connects to the AI service WebSocket endpoint `/audio/ws`.
+3. It sends ordered binary audio frames.
+4. It sends a JSON text control frame with `type: audio.end`, `protocol_version: 1`, `session_id`, and `content_type`.
+5. The AI service transcribes the complete payload and invokes its interview workflow.
+6. The service returns an `audio.result` event with transcript, intent, confidence, route, status and response, or a stable error code.
+
+This version buffers the full audio submission; it is not partial transcription or duplex streaming. The service enforces implementation limits. Codec support depends on the configured transcription provider.
+
+## 7. Build and test
+
+### C++ library and protocol tests
+
+Requirements: CMake 3.20+, a C++17 compiler, and Node.js for the JavaScript fixture test.
+
+```sh
+cmake -S . -B build -DGUPT_COMMON_BUILD_TESTS=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+The CMake tests build the C++ protocol test executable and, when Node.js is available, run the JavaScript codec test against the generated fixtures.
+
+### Signaling tests
+
+The signaling service includes a Node test harness. Run the service-specific tests using the package scripts or Node test entry points present in `services/signaling/`; add integration tests for authentication, duplicate roles, expiry, backpressure, peer disconnect and host-consent reset when changing relay behavior.
+
+## 8. Versioning and change policy
+
+- Keep this repository platform-neutral. Put OS-specific implementations in the relevant desktop repository.
+- Keep AI prompts, LLM providers, agent graphs and STT provider code in `project-gupt-ai`.
+- Prefer additive optional fields for compatible schema evolution.
+- Breaking field, framing, event or semantic changes require an explicit version/compatibility decision.
+- Update C++, JavaScript, JSON schemas, protocol documents and cross-language fixtures together.
+- Never commit real host secrets, API keys, access tokens, certificates or private keys.
+- A desktop integration is not complete until both ends pass shared fixture tests and an end-to-end interoperability test.
+
+## 9. Known integration work
+
+The repository includes the newer extended message IDs and authenticated relay-v2 contract. Desktop branches must be checked against these contracts before deployment. In particular:
+1. Confirm the Windows launcher uses the intended relay registration and authenticated WebSocket handshake end-to-end.
+2. Confirm the macOS host obtains, protects and uses `hostSecret` correctly.
+3. Confirm all clients gate capture and remote input on explicit host consent, including direct WebRTC paths.
+4. Add shared binary fixtures for every message implemented by C++ and JavaScript.
+5. Add cross-platform Windows-host/macOS-viewer and macOS-host/Windows-viewer tests.
+6. Reconcile audio v1 schemas and the AI endpoint before enabling microphone-to-AI integration in both desktop clients.
