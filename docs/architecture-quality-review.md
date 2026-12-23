@@ -28,7 +28,7 @@ This is a source-level architecture and test-inventory review. It is not a certi
 - The unified `Gupt.exe` is a clear product entry point.
 
 **Concerns**
-- `Launcher/main.cpp` is a very large file (approximately 69 KB) and still combines UI, host/client session orchestration, signaling, transport selection and backend integration. This is the largest separation-of-concerns risk.
+- `Launcher/main.cpp` remains large (approximately 61 KB) and still combines host/client session composition with the viewer's Win32 message handling. The launcher selection window, common drawing helper, signaling HTTP registration and WIC frame decoding have now been moved into focused modules. Host/client lifecycle extraction remains the largest separation-of-concerns task.
 - Legacy `HostAgent` and `ClientViewer` targets duplicate some application composition and can create two paths to maintain.
 - STUN, UDP P2P and crypto adapters are compiled in a separate library, but their normal-launcher runtime activation is not proven.
 - Backend lifecycle integration tests depend on a legacy `desktop.main` AI backend discovery path and are not suitable for default CI without an explicit fixture/environment.
@@ -106,7 +106,7 @@ Do not activate a transport merely because it compiles. Add a negotiated state m
 
 ### Windows
 
-- Registered the Stage 4 IPC/screenshot test executable with CTest, so it is now executed by the Windows CI test step rather than only compiled.
+- Registered the Stage 4 IPC/screenshot test executable with CTest, so it is now executed by the Windows CI test step rather than only compiled.\n- Moved WIC frame-tile decoding into `RemoteFrameDecoder` and added a dedicated CTest executable for short, oversized-dimension and missing-payload validation.
 - Added a CTest integration entry that launches the Common signaling server and runs the native WinHTTP relay-v2 test executable against it.
 - Added Node.js and Python setup plus Common signaling dependency installation to Windows CI for the relay integration test.
 - Disabled the `NDEBUG` assertion removal for the assertion-based Windows test executables in MSVC builds, so Release CI actually evaluates their assertions.
@@ -145,7 +145,7 @@ Extended signaling tests for:
 
 ### Mac
 
-- Added the Common codec integration test to the default npm test command. It was present but previously not part of the default test script.
+- Added the Common codec integration test to the default npm test command. It was present but previously not part of the default test script.\n- Extracted WebRTC state/lifecycle, clipboard synchronization, diagnostic batching, native Tauri invocation and pure utilities into `webrtc.js`, `clipboard.js`, `diagnostics.js`, `nativeBridge.js` and `utils.js`.\n- Split Tauri commands into `input.rs`, `clipboard.rs` and `diagnostics.rs`, leaving `main.rs` as the application composition root.\n- Added `test_app_modules.js` to validate the extracted module contracts.
 - Expanded Rust core engine tests for invalid session IDs, capture startup failure, operations outside hosting state, input forwarding while hosting, and stop-state cleanup.
 - Existing JavaScript lifecycle, relay, WebRTC control/signaling and cross-platform protocol tests remain in the default suite.
 
@@ -155,8 +155,8 @@ Extended signaling tests for:
 |---|---|---|
 | AI | **32 passed** using Python 3.12 | Two upstream deprecation warnings; no real LLM/STT provider test was run. |
 | Common | Signaling test script passed | CMake/C++ protocol tests could not be run locally because CMake is unavailable. |
-| Mac | All six Node test scripts passed; Vite production build passed | Cargo/Rust/Tauri build could not be run locally because Rust/Cargo is unavailable. |
-| Windows | CTest registration and CI workflow updated | Native CMake/MSVC tests could not be run locally because CMake/MSVC is unavailable. GitHub CI must confirm the new Stage 4 and relay integration tests. |
+| Mac | Seven Node test scripts passed; Vite production build passed | Cargo/Rust/Tauri build could not be run locally because Rust/Cargo is unavailable. |
+| Windows | CTest registration and CI workflow updated, including the new frame-decoder validation target | Native CMake/MSVC tests could not be run locally because CMake/MSVC is unavailable. GitHub CI must confirm the launcher refactor and all registered tests compile and pass. |
 
 The local AI Python 3.10 environment has incompatible installed FastAPI/Starlette versions. The test suite was therefore run with Python 3.12, matching the repository's declared runtime and CI configuration.
 
