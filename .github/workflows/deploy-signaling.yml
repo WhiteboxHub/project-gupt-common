@@ -3,7 +3,7 @@ name: Deploy Signaling Server
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, mahi_dev_gupt]
     paths:
       - "services/signaling/**"
       - ".github/workflows/deploy-signaling.yml"
@@ -59,7 +59,7 @@ jobs:
             --memory 512Mi \
             --cpu 1 \
             --timeout 3600 \
-            --set-env-vars NODE_ENV=production,GUPT_TRUST_PROXY=1 \
+            --set-env-vars NODE_ENV=production \
             --quiet
 
       - name: Verify deployment
