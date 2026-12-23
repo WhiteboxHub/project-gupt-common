@@ -218,3 +218,36 @@ The repository includes the newer extended message IDs and authenticated relay-v
 4. Add shared binary fixtures for every message implemented by C++ and JavaScript.
 5. Add cross-platform Windows-host/macOS-viewer and macOS-host/Windows-viewer tests.
 6. Reconcile audio v1 schemas and the AI endpoint before enabling microphone-to-AI integration in both desktop clients.
+
+
+## 10. Development update — 23 December 2026
+
+This section records the Common repository deployment-workflow change committed to `mahi_dev_gupt` and the signaling integration status shared by all GUPT repositories.
+
+### Signaling deployment workflow
+
+Commit: `d5a3b6c` — `fix: align desktop clients with deployable signaling config`
+
+- The `Deploy Signaling Server` GitHub Actions workflow can now be triggered by eligible pushes to either `main` or `mahi_dev_gupt`, when files under `services/signaling/**` or the deployment workflow itself change. Manual `workflow_dispatch` remains available.
+- Removed `GUPT_TRUST_PROXY=1` from the Cloud Run deployment environment. The service therefore does not automatically trust forwarded client-IP headers supplied through an arbitrary path. Proxy trust should only be enabled when the deployment topology guarantees that a trusted proxy overwrites those headers.
+- The workflow continues to deploy the signaling service to Cloud Run with its configured resource and concurrency settings and then runs its deployment verification step.
+
+### Desktop signaling configuration alignment
+
+- The Windows launcher now supports `GUPT_SIGNALING_HOST` and `GUPT_SIGNALING_PORT` to select the signaling endpoint at startup.
+- The Mac application now supports `VITE_GUPT_SIGNALING_URL` to configure the HTTP registration/join origin and corresponding WebSocket relay URL. Its CI and release workflows pass the GitHub repository variable into the frontend/Tauri build.
+- The Mac workflows check out this Common repository at `mahi_dev_gupt` and expose it at the sibling path expected by the frontend's shared codec import. This keeps the Mac build tied to the intended shared protocol source.
+
+### Deployment prerequisites and operational limits
+
+The deployment workflow requires the repository's Google Cloud Workload Identity Federation provider and service-account secrets, plus the Google Cloud project variable (and optionally a region variable). The identity provider and service-account permissions must allow this repository and the `mahi_dev_gupt` branch to deploy. GitHub environment protection rules must also permit the branch if the workflow uses a protected production environment.
+
+The current signaling implementation keeps session state in process memory and the deployment is constrained to a single Cloud Run instance to reduce cross-instance session inconsistency. Sessions can still be lost during process restart or revision replacement. Durable shared session storage, distributed rate limiting and production identity integration remain future work.
+
+### Critical protocol compatibility warning
+
+The current new desktop clients use authenticated `/relay-v2`. Older installed Windows clients use the legacy `/relay` route. The current Common server rejects that legacy route. Therefore, deploying this newer server without a migration or controlled compatibility plan can disconnect older clients from internet relay service. Do not treat a successful workflow deployment as proof of backwards compatibility. Add and test a controlled legacy migration path, or coordinate client upgrades before switching production traffic. Keep legacy compatibility security-reviewed and time-bounded rather than silently enabling an unauthenticated endpoint permanently.
+
+### Validation status
+
+The Common signaling unit/integration test suite has passed in the previously recorded local validation. The workflow change itself only changes deployment triggers and proxy trust configuration; it does not establish that a new Cloud Run revision has deployed. Verify the live `/health` version and exercise old and new clients against the target service before release.
