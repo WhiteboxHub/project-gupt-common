@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://whiteboxhub.github.io/gupt-common/schemas/audio-result.schema.json",
+  "title": "Gupt audio orchestration result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "protocol_version", "session_id", "status"],
+  "properties": {
+    "type": { "const": "audio.result" },
+    "protocol_version": { "const": 1 },
+    "session_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "transcript": { "type": "string" },
+    "intent": { "type": "string" },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "route": { "type": "string" },
+    "status": { "type": "string" },
+    "response": { "type": "string" },
+    "code": { "type": "string" },
+    "message": { "type": "string" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "error" } }, "required": ["status"] },
+      "then": { "required": ["code", "message"] }
+    }
+  ]
+}

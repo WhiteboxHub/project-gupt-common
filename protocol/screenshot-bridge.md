@@ -1,0 +1,5 @@
+# Screenshot bridge V1
+Local authenticated IPC, with Windows named pipe and prospective macOS local socket adapters. Header: uint32 little-endian magic 0x47555054, uint16 version 1, uint16 message type, uint32 payload size (12 bytes). Payload maximum 16 MiB. Types: Hello=1, HealthCheck=2, ScreenshotRequest=3, ScreenshotResponse=4, Error=5, Shutdown=6.
+JSON messages use UTF-8. Authenticate using Hello with token, then send other requests. Hello response: ok, gupt_version, protocol_version, client_pid, session_connected. Health response: ok, session_connected, has_frame, frame_width, frame_height, transport (lan/relay/disconnected).
+Screenshot request: request_id, format (png/jpeg, default png), mode (full), quality (10–100, default 90). Response: uint32 LE JSON metadata length, JSON metadata (request_id, format, width, height, timestamp_ms, byte_size), then raw encoded image. Error: request_id, code, message. Shutdown ack: ok.
+Only capture a user-authorized connected remote session. Transport permissions, token provisioning, I/O, and image encoding belong to platform adapters. Do not log tokens.
