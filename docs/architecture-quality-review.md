@@ -145,7 +145,11 @@ Extended signaling tests for:
 
 ### Mac
 
-- Added the Common codec integration test to the default npm test command. It was present but previously not part of the default test script.\n- Extracted WebRTC state/lifecycle, clipboard synchronization, diagnostic batching, native Tauri invocation and pure utilities into `webrtc.js`, `clipboard.js`, `diagnostics.js`, `nativeBridge.js` and `utils.js`.\n- Split Tauri commands into `input.rs`, `clipboard.rs` and `diagnostics.rs`, leaving `main.rs` as the application composition root.\n- Added `test_app_modules.js` to validate the extracted module contracts.
+- Added the Common codec integration test to the default npm test command. It was present but previously not part of the default test script.
+- Extracted WebRTC state/lifecycle, clipboard synchronization, diagnostic batching, native Tauri invocation and pure utilities into `webrtc.js`, `clipboard.js`, `diagnostics.js`, `nativeBridge.js` and `utils.js`.
+- Split Tauri commands into `input.rs`, `clipboard.rs` and `diagnostics.rs`, leaving `main.rs` as the application composition root.
+- Added a dedicated macOS CI step to run `cargo test --manifest-path apps/gupt-desktop/src-tauri/Cargo.toml`, so tests in the Tauri command crate are not silently skipped by the root workspace test command.
+- Added `test_app_modules.js` to validate the extracted module contracts.
 - Expanded Rust core engine tests for invalid session IDs, capture startup failure, operations outside hosting state, input forwarding while hosting, and stop-state cleanup.
 - Existing JavaScript lifecycle, relay, WebRTC control/signaling and cross-platform protocol tests remain in the default suite.
 
