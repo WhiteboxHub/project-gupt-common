@@ -251,3 +251,11 @@ The current new desktop clients use authenticated `/relay-v2`. Older installed W
 ### Validation status
 
 The Common signaling unit/integration test suite has passed in the previously recorded local validation. The workflow change itself only changes deployment triggers and proxy trust configuration; it does not establish that a new Cloud Run revision has deployed. Verify the live `/health` version and exercise old and new clients against the target service before release.
+
+## 11. Architecture review and expanded test coverage
+
+Common remains the source of truth for cross-platform contracts, schemas and codecs. The C++/JavaScript fixture tests help protect wire compatibility. The signaling service is currently implemented in one server module; if it grows, extract session registry, rate limiting and relay handling behind small internal modules without changing the public protocol. The in-memory session registry and single-instance deployment are still operational constraints.
+
+The signaling suite now additionally verifies HTTP method/path rejection, invalid join identifiers, invalid roles and duplicate host admission. It retains coverage for registration, host/client authentication, pre-auth rejection, binary forwarding, peer disconnect, expiry and failed-authentication lockout. The C++ and JavaScript protocol fixture tests remain part of the Common CMake/CTest workflow.
+
+The complete four-repository architecture and coverage assessment is in [Architecture quality review and test strategy](architecture-quality-review.md).
