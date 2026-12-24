@@ -139,31 +139,39 @@ The canonical Node.js service is in `services/signaling/`. It is separate from t
 - `GET /register`: creates a short session ID and a high-entropy host secret.
 - `GET /join?id=...`: validates a non-expired session and returns host connection information.
 
-### WebSocket relay-v2 lifecycle
+### WebSocket relay endpoints
 
-Clients connect to `/relay-v2?role=host|client&session=...`. Before binary relay traffic is accepted, the socket must send a JSON `relay_auth` message. The host must include the registered `hostSecret`; the client is admitted using the session ID. The service replies with `relay_auth_ok` only after successful admission.
+The service supports both generations of desktop clients:
 
-After authentication, binary messages are forwarded unchanged to the peer. The relay does not decode encrypted application payloads and does not itself grant end-user consent. The desktop host must still show an approval prompt and independently gate screen capture, input injection and clipboard access until the user approves. Consent must be reset when a peer disconnects or changes.
+- **Legacy Windows v1.2:** `/relay?role=host|client&session=...`. This preserves the deployed Windows `main` branch contract and does not require a WebSocket authentication message.
+- **Authenticated v2:** `/relay-v2?role=host|client&session=...`. The host sends a JSON `relay_auth` message containing its registered `hostSecret`; the client sends its role and session ID. Both wait for `relay_auth_ok` before sending binary messages.
+
+Both routes share one session registry and the same host/client slots. This allows a Windows legacy peer and a Mac v2 peer to exchange the existing binary desktop protocol. The original `register_host`, `join_session`, and `signal` WebSocket messages are also retained on the default WebSocket path for older signaling clients.
+
+The legacy `/relay` route is unauthenticated at the relay layer and exists only for backward compatibility. It is enabled by default; set `GUPT_ENABLE_LEGACY_RELAY=0` after all deployed Windows clients are upgraded. Keep host approval and remote-input consent enforced by the desktop application.
+
+After admission, binary messages are forwarded unchanged. The relay does not decode encrypted application payloads and does not itself grant end-user consent. The desktop host must independently gate screen capture, input injection and clipboard access until the user approves. Both relay paths retire the peer pair on disconnect so a replacement cannot inherit previous approval.
 
 ### Service protections in the current implementation
 
-- Host secret validation and constant-time secret comparison.
-- Authentication timeout and failed-host-authentication lockout.
+- Host secret validation and constant-time secret comparison on v2.
+- Authentication timeout and failed-host-authentication lockout on v2.
 - Per-IP registration/failure counters (proxy IP handling is opt-in).
-- Session idle and absolute expiration.
-- One active host and one active client socket per session.
+- Session idle and absolute expiration shared by both relay routes.
+- One active host and one active client socket per session across both routes.
 - Heartbeat/ping cleanup and peer-disconnect notification.
 - WebSocket message and relay-buffer limits.
 - Video-frame backpressure handling without guessing at encrypted payload contents.
 
-The service should be run behind TLS. Set `GUPT_TRUST_PROXY=1` only when a trusted reverse proxy prevents direct access and overwrites the forwarded client-IP header. Review the security notes in `protocol/signaling.md` before deployment. The current client admission model, distributed rate limiting and production identity integration require further review; do not treat a session code as a complete user identity system.
+The service should be run behind TLS. Set `GUPT_TRUST_PROXY=1` only when a trusted reverse proxy prevents direct access and overwrites the forwarded client-IP header. Review the security notes in `protocol/signaling.md` before deployment. The legacy route intentionally has weaker relay admission; keep it time-bounded. Distributed rate limiting and production identity integration also require further review.
 
 ### Run locally
 
 ```sh
 cd services/signaling
 npm ci
-PORT=8080 node server.js
+npm test
+npm start
 ```
 
 Health check: `http://127.0.0.1:8080/health`.
@@ -211,12 +219,12 @@ The signaling service includes a Node test harness. Run the service-specific tes
 
 ## 9. Known integration work
 
-The repository includes the newer extended message IDs and authenticated relay-v2 contract. Desktop branches must be checked against these contracts before deployment. In particular:
-1. Confirm the Windows launcher uses the intended relay registration and authenticated WebSocket handshake end-to-end.
-2. Confirm the macOS host obtains, protects and uses `hostSecret` correctly.
-3. Confirm all clients gate capture and remote input on explicit host consent, including direct WebRTC paths.
+The signaling server now preserves the deployed Windows v1.2 contract while retaining the authenticated v2 route. The local service tests cover Windows-to-Windows legacy relay and both mixed-version directions. Remaining integration work:
+1. Run end-to-end Windows `main` and Mac v2 host/viewer sessions against the same deployed service.
+2. Confirm host approval, input gating, clipboard consent and peer replacement behavior on real Windows and Mac devices.
+3. Upgrade remaining Windows clients to v2, then disable the unauthenticated `/relay` route with `GUPT_ENABLE_LEGACY_RELAY=0`.
 4. Add shared binary fixtures for every message implemented by C++ and JavaScript.
-5. Add cross-platform Windows-host/macOS-viewer and macOS-host/Windows-viewer tests.
+5. Add cross-platform Windows-host/macOS-viewer and macOS-host/Windows-viewer release tests.
 6. Reconcile audio v1 schemas and the AI endpoint before enabling microphone-to-AI integration in both desktop clients.
 
 
@@ -246,7 +254,7 @@ The current signaling implementation keeps session state in process memory and t
 
 ### Critical protocol compatibility warning
 
-The current new desktop clients use authenticated `/relay-v2`. Older installed Windows clients use the legacy `/relay` route. The current Common server rejects that legacy route. Therefore, deploying this newer server without a migration or controlled compatibility plan can disconnect older clients from internet relay service. Do not treat a successful workflow deployment as proof of backwards compatibility. Add and test a controlled legacy migration path, or coordinate client upgrades before switching production traffic. Keep legacy compatibility security-reviewed and time-bounded rather than silently enabling an unauthenticated endpoint permanently.
+The Common server now supports authenticated `/relay-v2` and the deployed Windows v1.2 `/relay` route through shared session slots, including mixed Windows/Mac pairings. The legacy route is unauthenticated and intentionally retained as a migration bridge; it is enabled by default and can be disabled with `GUPT_ENABLE_LEGACY_RELAY=0` after installed Windows clients are upgraded. Do not treat a successful deployment as proof of cross-platform compatibility: run actual Windows-host/Mac-viewer and Mac-host/Windows-viewer sessions and verify approval, disconnect and reconnect behavior.
 
 ### Validation status
 
