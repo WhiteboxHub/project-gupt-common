@@ -1,0 +1,47 @@
+name: Common CI
+
+on:
+  push:
+    branches: [main, dev, mahi_dev_gupt]
+  pull_request:
+    branches: [main, dev, mahi_dev_gupt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: common-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  signaling-tests:
+    name: Signaling server tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: services/signaling/package-lock.json
+      - name: Install signaling dependencies
+        working-directory: services/signaling
+        run: npm ci --no-audit --no-fund
+      - name: Test signaling server
+        run: npm test --prefix services/signaling
+
+  cpp-and-protocol-tests:
+    name: C++ and JavaScript protocol tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Configure
+        run: cmake -S . -B build -DGUPT_COMMON_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Run tests
+        run: ctest --test-dir build --build-config Release --output-on-failure
