@@ -2,11 +2,6 @@ name: Deploy Signaling Server
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main, mahi_dev_gupt]
-    paths:
-      - "services/signaling/**"
-      - ".github/workflows/deploy-signaling.yml"
 
 permissions:
   contents: read
