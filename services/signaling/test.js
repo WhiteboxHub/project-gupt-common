@@ -118,6 +118,17 @@ async function main() {
     assert.equal(binary, true);
     assert.deepEqual(data, packet);
   }
+
+  // Common RecordingState (22) notifications must pass through authenticated relay unchanged.
+  for (const state of [1, 0]) {
+    const recordingPacket = Buffer.from([22, 1, 0, 0, 0, state]);
+    const receive = once(host, 'message');
+    client.send(recordingPacket);
+    const [data, binary] = await receive;
+    assert.equal(binary, true);
+    assert.deepEqual(data, recordingPacket);
+  }
+
   const v2Reverse = once(client, 'message');
   host.send(Buffer.from([3, 1, 0, 0, 0, 9]));
   assert.equal((await v2Reverse)[1], true);

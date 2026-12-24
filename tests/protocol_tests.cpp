@@ -23,6 +23,18 @@ int main(int argc,char** argv) {
     auto decoded=DeserializeMessages(doubled); CHECK(decoded.size()==2);
     KeyboardEvent key{0x1234,true}; auto k=SerializeMessage(MessageType::KeyboardEvent,key);
     CHECK(k==std::vector<uint8_t>({5,3,0,0,0,0x34,0x12,1}));
+    auto recording = SerializeRecordingState(true);
+    CHECK(recording == std::vector<uint8_t>({22,1,0,0,0,1}));
+    auto recordingMessages = DeserializeMessages(recording);
+    CHECK(recordingMessages.size() == 1);
+    CHECK(recordingMessages[0].first == MessageType::RecordingState);
+    bool isRecording = false;
+    CHECK(ParseRecordingState(recordingMessages[0].second, isRecording) && isRecording);
+    auto stoppedRecording = SerializeRecordingState(false);
+    CHECK(stoppedRecording == std::vector<uint8_t>({22,1,0,0,0,0}));
+    auto invalidRecordingState = std::vector<uint8_t>({2});
+    CHECK(!ParseRecordingState(invalidRecordingState, isRecording));
+    CHECK(!ParseRecordingState(std::vector<uint8_t>(), isRecording));
     auto hello=EncodeBridgeFrame(BridgeMessageType::Hello,{'{','}'});
     CHECK(hello==std::vector<uint8_t>({0x54,0x50,0x55,0x47,1,0,1,0,2,0,0,0,'{','}'}));
     BridgeFrameHeader hdr{kBridgeMagic,1,1,2}; std::string error; CHECK(ValidateBridgeHeader(hdr,error));

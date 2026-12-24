@@ -20,6 +20,7 @@ export const MessageType = Object.freeze({
   WebRtcOffer: 19,
   WebRtcAnswer: 20,
   WebRtcCandidate: 21,
+  RecordingState: 22,
 });
 
 const HEADER_SIZE = 5;
@@ -57,6 +58,15 @@ export function encodeFrameAck(frameNumber) {
   const payload = new Uint8Array(4);
   new DataView(payload.buffer).setUint32(0, frameNumber, true);
   return encodeMessage(MessageType.FrameAck, payload);
+}
+
+export function encodeRecordingState(isRecording) {
+  return encodeMessage(MessageType.RecordingState, Uint8Array.of(isRecording ? 1 : 0));
+}
+
+export function decodeRecordingState(payload) {
+  if (!payload || payload.byteLength !== 1 || payload[0] > 1) return null;
+  return payload[0] === 1;
 }
 
 export function encodeMouseMove(normalizedX, normalizedY) {

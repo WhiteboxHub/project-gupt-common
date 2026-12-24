@@ -32,7 +32,8 @@ enum class MessageType : uint8_t {
     MonitorInfo = 18,    // Host reporting active monitor index and total display count
     WebRtcOffer = 19,    // WebRTC SDP Offer (cross-platform signaling)
     WebRtcAnswer = 20,   // WebRTC SDP Answer (cross-platform signaling)
-    WebRtcCandidate = 21 // WebRTC ICE Candidate (cross-platform signaling)
+    WebRtcCandidate = 21, // WebRTC ICE Candidate (cross-platform signaling)
+    RecordingState = 22    // Recording active/inactive notification; payload is one byte (0 or 1)
 };
 
 #pragma pack(push, 1) // Ensure no padding for raw struct serialization
@@ -105,6 +106,10 @@ struct SecureDesktopMsg {
     bool isSecureDesktopActive;
 };
 
+struct RecordingStatePayload {
+    uint8_t isRecording; // 0 = stopped, 1 = active
+};
+
 struct KeyExchangeMsg {
     uint8_t publicKeyLen;
     uint8_t publicKey[96];
@@ -137,7 +142,7 @@ static_assert(sizeof(MessageHeader)==5 && sizeof(ConnectRequest)==96 && sizeof(C
 static_assert(sizeof(FrameDataHeader)==41 && sizeof(MouseEvent)==14 && sizeof(KeyboardEvent)==3);
 static_assert(sizeof(bool)==1 && sizeof(float)==4 && std::numeric_limits<float>::is_iec559);
 static_assert(sizeof(AudioDataHeader)==12 && sizeof(FrameAck)==4 && sizeof(P2PCandidateMsg)==132);
-static_assert(sizeof(SwitchMonitorMsg)==4 && sizeof(SecureDesktopMsg)==1 && sizeof(KeyExchangeMsg)==97 && sizeof(MonitorInfoMsg)==8);
+static_assert(sizeof(SwitchMonitorMsg)==4 && sizeof(SecureDesktopMsg)==1 && sizeof(RecordingStatePayload)==1 && sizeof(KeyExchangeMsg)==97 && sizeof(MonitorInfoMsg)==8);
 static_assert(sizeof(WebRtcSdpHeader)==52 && sizeof(WebRtcCandidateHeader)==120);
 constexpr size_t kMessageHeaderBytes = 5;
 constexpr size_t kMaxMessageBytes = 150000000;
@@ -196,6 +201,15 @@ inline std::string ReadAscii(const uint8_t* p,size_t n) {
 inline std::vector<uint8_t> SerializeRawMessage(MessageType type,const uint8_t* data,uint32_t size) {
     if(size && !data) return {};
     return SerializeBytes(type,data,size);
+}
+inline std::vector<uint8_t> SerializeRecordingState(bool isRecording) {
+    const RecordingStatePayload payload{static_cast<uint8_t>(isRecording ? 1 : 0)};
+    return SerializeMessage(MessageType::RecordingState, payload);
+}
+inline bool ParseRecordingState(const std::vector<uint8_t>& payload, bool& isRecording) {
+    if(payload.size() != sizeof(RecordingStatePayload) || payload[0] > 1) return false;
+    isRecording = payload[0] == 1;
+    return true;
 }
 inline std::vector<uint8_t> SerializeAudio(uint32_t rate,uint16_t channels,uint16_t bits,const int16_t* samples,size_t count) {
     if((count && !samples) || count>(kMaxMessageBytes-kMessageHeaderBytes-sizeof(AudioDataHeader))/2) return {};
