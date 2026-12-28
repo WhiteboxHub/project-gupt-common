@@ -209,17 +209,26 @@ async function main() {
   assert.equal(JSON.parse((await v2HostDisconnect)[0]).type, 'peer_disconnected');
   assert.equal((await v2HostClosed)[0], 1008);
 
-  // Invalid legacy relay roles and unknown session IDs are rejected.
-  const invalidRole = conn('admin', id, '/relay');
-  const invalidRoleOpened = once(invalidRole, 'open');
-  const invalidRoleClosed = once(invalidRole, 'close');
-  await invalidRoleOpened;
-  assert.equal((await invalidRoleClosed)[0], 1008);
-  const invalidSession = conn('client', 'deadbeef', '/relay');
-  const invalidSessionOpened = once(invalidSession, 'open');
-  const invalidSessionClosed = once(invalidSession, 'close');
-  await invalidSessionOpened;
-  assert.equal((await invalidSessionClosed)[0], 1008);
+  // Invalid upgrade requests must be rejected before HTTP 101 Switching Protocols.
+  const expectUpgradeRejected = async (role, sessionId, route, expectedStatus) => {
+    const ws = conn(role, sessionId, route);
+    const status = await new Promise((resolve, reject) => {
+      ws.once('open', () => reject(new Error(`Unexpected HTTP 101 open for ${route}?role=${role}&session=${sessionId}`)));
+      ws.once('unexpected-response', (_req, res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      ws.once('error', reject);
+    });
+    assert.equal(status, expectedStatus);
+  };
+
+  await expectUpgradeRejected('admin', id, '/relay', 400);
+  await expectUpgradeRejected('host', 'ERROR', '/relay', 400);
+  await expectUpgradeRejected('client', 'deadbeef', '/relay', 404);
+  await expectUpgradeRejected('admin', id, '/relay-v2', 400);
+  await expectUpgradeRejected('host', 'ERROR', '/relay-v2', 400);
+  await expectUpgradeRejected('client', 'deadbeef', '/relay-v2', 404);
 
   // Preserve the old register_host/join_session/signal WebSocket protocol.
   const signalHost = signalConn();
@@ -260,14 +269,27 @@ async function main() {
   assert.equal(legacySignalSessions.has(hostRegistration.sessionId), false);
   signalHost.close();
 
-  // Expiry removes HTTP/v2 relay sessions and prevents subsequent joins.
+  // Expiry removes HTTP/v2 relay sessions and legacy signaling sessions.
   const regExpired = await get('/register');
   const expiredId = regExpired.body.sessionId;
   sessions.get(expiredId).expiresAt = Date.now() - 1;
   cleanupExpiredSessions();
   assert.equal((await get('/join?id=' + expiredId)).status, 404);
+  await expectUpgradeRejected('host', expiredId, '/relay-v2', 404);
+  await expectUpgradeRejected('host', expiredId, '/relay', 404);
 
-  // Host authentication lockout remains active.
+  const staleLegacyWs = signalConn();
+  await once(staleLegacyWs, 'open');
+  const staleRegistered = once(staleLegacyWs, 'message');
+  staleLegacyWs.send(JSON.stringify({ type: 'register_host' }));
+  const staleId = JSON.parse((await staleRegistered)[0]).sessionId;
+  legacySignalSessions.get(staleId).expiresAt = Date.now() - 1;
+  const staleClosed = once(staleLegacyWs, 'close');
+  cleanupExpiredSessions();
+  assert.equal(legacySignalSessions.has(staleId), false);
+  assert.equal((await staleClosed)[0], 1008);
+
+  // Host authentication lockout rejects subsequent upgrades with HTTP 429 before 101.
   const regLocked = await get('/register');
   const lockedId = regLocked.body.sessionId;
   for (let i = 0; i < 5; i++) {
@@ -280,14 +302,11 @@ async function main() {
     }));
     assert.equal((await closed)[0], 1008);
   }
-  const locked = conn('host', lockedId);
-  const lockedOpened = once(locked, 'open');
-  const lockedClosed = once(locked, 'close');
-  await lockedOpened;
-  assert.equal((await lockedClosed)[0], 1008);
+  await expectUpgradeRejected('host', lockedId, '/relay-v2', 429);
 
   console.log(
-    'PASS: deployed Windows v1.2 HTTP and relay, Windows-to-Windows /relay, ' +
+    'PASS: pre-upgrade validation (400/404/429 before 101), legacySignalSessions expiry, ' +
+    'deployed Windows v1.2 HTTP and relay, Windows-to-Windows /relay, ' +
     'both mixed /relay and /relay-v2 directions, authenticated v2, legacy signaling ' +
     'WebSocket, binary forwarding, peer retirement, expiry, and authentication lockout'
   );
