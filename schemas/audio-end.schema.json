@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://whiteboxhub.github.io/gupt-common/schemas/audio-end.schema.json",
+  "title": "Gupt audio end control message",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "protocol_version", "session_id", "content_type"],
+  "properties": {
+    "type": { "const": "audio.end" },
+    "protocol_version": { "const": 1 },
+    "session_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "content_type": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}

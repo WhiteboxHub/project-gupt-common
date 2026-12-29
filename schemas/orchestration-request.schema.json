@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://whiteboxhub.github.io/gupt-common/schemas/orchestration-request.schema.json",
+  "title": "Gupt transcript orchestration request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["text"],
+  "properties": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 20000 },
+    "session_id": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}

@@ -1,0 +1,3 @@
+# Backend lifecycle
+Desktop adapter starts or discovers local AI process. States: Stopped, Starting, ReadyManaged, ReadyExternal, Restarting, Failed. Shared defaults: port 8765, startup timeout 30 s, health interval 1.5 s, shutdown timeout 3 s, max restarts 5.
+Health: GET /health, HTTP 200 indicates ready. Managed shutdown: POST /api/system/shutdown with X-Gupt-Shutdown-Token. Launcher provides GUPT_BACKEND_SHUTDOWN_TOKEN to its managed child. Do not stop external processes. Platform adapters implement process management and secure token handling. AI must implement the shutdown endpoint separately.

@@ -1,0 +1,2 @@
+# Capture contract
+Desktop adapters own permissions, device capture, codecs and user consent. Remote frame snapshot contains connected/usingRelay, width, height and top-down BGRA pixel bytes. Screen frame update metadata comes from remote-desktop V1. Screenshot requests and results follow screenshot-bridge V1; encoders remain platform-specific (WIC on Windows).

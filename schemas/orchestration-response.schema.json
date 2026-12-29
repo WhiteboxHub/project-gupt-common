@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://whiteboxhub.github.io/gupt-common/schemas/orchestration-response.schema.json",
+  "title": "Gupt transcript orchestration response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["transcript", "intent", "confidence", "route", "status", "response"],
+  "properties": {
+    "transcript": { "type": "string" },
+    "intent": { "type": "string" },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "classification_reason": { "type": "string" },
+    "route": { "type": "string" },
+    "status": { "type": "string" },
+    "response": { "type": "string" }
+  }
+}
