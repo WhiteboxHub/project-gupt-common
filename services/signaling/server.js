@@ -58,6 +58,18 @@ function closeSocket(ws, reason) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.close(1008, reason);
 }
 
+function rejectUpgrade(socket, statusCode, reason) {
+  const body = JSON.stringify({ error: reason });
+  socket.end(
+    `HTTP/1.1 ${statusCode} ${http.STATUS_CODES[statusCode] || 'Error'}\r\n` +
+    'Content-Type: application/json\r\n' +
+    'Cache-Control: no-store\r\n' +
+    `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+    'Connection: close\r\n\r\n' +
+    body
+  );
+}
+
 function dropSession(id, session) {
   if (sessions.get(id) !== session) return;
   sessions.delete(id);
@@ -173,13 +185,46 @@ server.on('upgrade', (req, socket, head) => {
   }
 
   if (parsed.pathname === '/relay-v2') {
+    const role = parsed.searchParams.get('role');
+    const id = parsed.searchParams.get('session');
+    if (role !== 'host' && role !== 'client') {
+      rejectUpgrade(socket, 400, 'Invalid role');
+      return;
+    }
+    if (!isId(id)) {
+      rejectUpgrade(socket, 400, 'Invalid session ID');
+      return;
+    }
+    const session = getSession(id);
+    if (!session) {
+      rejectUpgrade(socket, 404, 'Invalid or expired session');
+      return;
+    }
+    if (session.lockedUntil > Date.now() || isLocked(clientIp(req))) {
+      rejectUpgrade(socket, 429, 'Too many failed authentication attempts');
+      return;
+    }
     relayWss.handleUpgrade(req, socket, head, ws => relayWss.emit('connection', ws, req));
     return;
   }
 
   if (parsed.pathname === '/relay') {
     if (!LEGACY_RELAY_ENABLED) {
-      socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+      rejectUpgrade(socket, 410, 'Legacy relay disabled');
+      return;
+    }
+    const role = parsed.searchParams.get('role');
+    const id = parsed.searchParams.get('session');
+    if (role !== 'host' && role !== 'client') {
+      rejectUpgrade(socket, 400, 'Invalid role');
+      return;
+    }
+    if (!isId(id)) {
+      rejectUpgrade(socket, 400, 'Invalid session ID');
+      return;
+    }
+    if (!getSession(id)) {
+      rejectUpgrade(socket, 404, 'Invalid or expired session');
       return;
     }
     legacyRelayWss.handleUpgrade(req, socket, head, ws => legacyRelayWss.emit('connection', ws, req));
@@ -389,10 +434,14 @@ signalingWss.on('connection', (ws, req) => {
             sessionId = crypto.randomBytes(4).toString('hex');
           } while (sessions.has(sessionId) || legacySignalSessions.has(sessionId));
 
+          const now = Date.now();
           legacySignalSessions.set(sessionId, {
             hostWs: ws,
             clientWs: null,
-            hostIp: ip
+            hostIp: ip,
+            createdAt: now,
+            expiresAt: now + IDLE_MS,
+            maxExpiresAt: now + MAX_MS
           });
           ws.sessionId = sessionId;
           ws.role = 'host';
@@ -412,6 +461,7 @@ signalingWss.on('connection', (ws, req) => {
             return;
           }
 
+          refresh(session);
           session.clientWs = ws;
           ws.sessionId = sessionId;
           ws.role = 'client';
@@ -423,6 +473,7 @@ signalingWss.on('connection', (ws, req) => {
         case 'signal': {
           const session = legacySignalSessions.get(ws.sessionId);
           if (!session) return;
+          refresh(session);
           const target = ws.role === 'host' ? session.clientWs : session.hostWs;
           if (target && target.readyState === WebSocket.OPEN) {
             target.send(JSON.stringify({ type: 'signal', payload: data.payload }));
@@ -455,6 +506,13 @@ function cleanupExpiredSessions() {
   const now = Date.now();
   for (const [id, session] of sessions) {
     if (now >= session.expiresAt || now >= session.maxExpiresAt) dropSession(id, session);
+  }
+  for (const [id, session] of legacySignalSessions) {
+    if (now >= session.expiresAt || now >= session.maxExpiresAt) {
+      legacySignalSessions.delete(id);
+      closeSocket(session.hostWs, 'Session expired');
+      closeSocket(session.clientWs, 'Session expired');
+    }
   }
   for (const map of [registration, ipFailures]) {
     for (const [ip, entry] of map) {
