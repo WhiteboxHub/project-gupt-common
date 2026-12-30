@@ -37,7 +37,9 @@ Example:
       "content_type": "audio/webm"
     }
 
-Supported content types must be negotiated/documented by the selected speech provider. Do not assume every provider accepts every codec/container.
+Supported content types must be negotiated/documented by the selected speech provider. The current AI adapter accepts `audio/wav`, `audio/x-wav`, `audio/webm`, `audio/mpeg`, `audio/mp4` and `audio/ogg`; provider-specific acceptance can be narrower.
+
+The native Windows integration currently sends `audio/wav`: 16 kHz, mono, 16-bit PCM in a WAV container. The AI service transcribes the complete recording, then sends the transcript into the same LangGraph dispatch path used by `POST /orchestrate`. This v1 submission is batch-based; it does not emit partial transcripts while the user is speaking.
 
 ## Server -> client
 
